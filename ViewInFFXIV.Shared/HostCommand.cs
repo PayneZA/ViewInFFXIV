@@ -19,12 +19,15 @@ public sealed class HostCommand
     [JsonPropertyName("arg4")]
     public string? Arg4 { get; set; }
 
+    [JsonPropertyName("arg5")]
+    public string? Arg5 { get; set; }
+
     public static HostCommand Ping() => new() { Op = "ping" };
 
     public static HostCommand Quit() => new() { Op = "quit" };
 
-    public static HostCommand Managed(string op, string? arg = null, string? arg2 = null, string? arg3 = null, string? arg4 = null) =>
-        new() { Op = op, Arg = arg, Arg2 = arg2, Arg3 = arg3, Arg4 = arg4 };
+    public static HostCommand Managed(string op, string? arg = null, string? arg2 = null, string? arg3 = null, string? arg4 = null, string? arg5 = null) =>
+        new() { Op = op, Arg = arg, Arg2 = arg2, Arg3 = arg3, Arg4 = arg4, Arg5 = arg5 };
 }
 
 /// <summary>Watch-party commands: the helper launches and drives its own off-screen browser.</summary>
@@ -52,6 +55,37 @@ public static class ManagedOps
     /// Arg = channel, Arg2 = profile folder, Arg3 = browser id, Arg4 = the game's GPU adapter LUID (decimal).
     /// </summary>
     public const string Twitch = "ffTwitch";
+
+    /// <summary>
+    /// Puts the video on any web page on the TV, in the stream browser with its own profile; the party keeps running,
+    /// muted. Arg = the page's link, Arg2 = profile folder, Arg3 = browser id, Arg4 = the game's GPU adapter LUID
+    /// (decimal), Arg5 = who watches it: empty for you only, <see cref="LinkShare"/> to watch it together with the
+    /// party, or <see cref="LinkJoin"/> + a session id to join what a friend shares.
+    /// </summary>
+    public const string Link = "ffLink";
+
+    public const string LinkShare = "share";
+
+    public const string LinkJoin = "join:";
+
+    /// <summary>
+    /// Watching links together with the party. Arg = <see cref="SyncRelay"/> (Arg2 = the relay's address, empty to
+    /// stay off it; Arg3 = your name, shown to friends when you share), <see cref="SyncShare"/> (shares the link on
+    /// your TV now), or <see cref="SyncRoom"/> (developer helpers only: Arg2 = a room to use without a party).
+    /// </summary>
+    public const string Sync = "ffSync";
+
+    public const string SyncRelay = "relay";
+
+    public const string SyncShare = "share";
+
+    public const string SyncRoom = "room";
+
+    /// <summary>
+    /// Plays, pauses or seeks the video link: Arg = "play", "pause", <see cref="PlaybackCommands.Toggle"/>, or
+    /// <see cref="PlaybackCommands.Seek"/> / <see cref="PlaybackCommands.Skip"/>.
+    /// </summary>
+    public const string StreamControl = "ffStreamControl";
 
     /// <summary>Closes the stream browser; the TV goes back to the party.</summary>
     public const string StreamStop = "ffStreamStop";

@@ -22,7 +22,7 @@ public sealed class Plugin : IDalamudPlugin
     private static readonly string[] OldCommandNames = ["/viewin", "/viewinff"];
     private const string ChatPrefix = "Matinee";
     private const string Usage =
-        "/matinee create | join <w2g link> | play <video link> | pause | resume | seek <1:23|+10> | cc [on|off] | vol <0-100> | search <words> | next | twitch <channel|out|in|stop> | window <app|show|bigger|move|stop> | browser <auto|brave|chrome|edge> | invite | show | hide | place | screen | mode [game|ui] | remote | apply <code> | stop | bench";
+        "/matinee create | join <w2g link> | play <video link> | pause | resume | seek <1:23|+10> | cc [on|off] | vol <0-100> | search <words> | next | twitch <channel|out|in|stop> | link <video page link|together <link>|share|join|out|in|check|stop> | window <app|show|bigger|move|stop> | browser <auto|brave|chrome|edge> | invite | show | hide | place | screen | mode [game|ui] | remote | apply <code> | stop | bench";
 
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
     [PluginService] internal static ICommandManager CommandManager { get; private set; } = null!;
@@ -52,6 +52,9 @@ public sealed class Plugin : IDalamudPlugin
     public HighPerformance HighPerformance { get; }
 
     public TwitchStream Twitch { get; }
+
+    /// <summary>The video on any web page, on your TV only.</summary>
+    public LinkVideo Link { get; }
 
     public WindowShare WindowShare { get; }
 
@@ -108,6 +111,7 @@ public sealed class Plugin : IDalamudPlugin
 
         HighPerformance = new HighPerformance(this);
         Twitch = new TwitchStream(this);
+        Link = new LinkVideo(this);
         WindowShare = new WindowShare(this);
         Benchmark = new Benchmark(this);
         Queue = new WatchQueue(this);
@@ -140,13 +144,13 @@ public sealed class Plugin : IDalamudPlugin
     public ImTextureID? Picture => ShowsVideo ? video?.Handle : null;
 
     /// <summary>
-    /// A shared window or Twitch (its video or its own "offline" card) while one is on; otherwise the party once its room
-    /// holds a video.
+    /// A shared window, Twitch or a video link (its video or its own card) while one is on; otherwise the party once its
+    /// room holds a video.
     /// </summary>
-    private bool ShowsVideo => WindowShare.Active || (Twitch.Active ? !Twitch.Starting : HighPerformance.ShowsVideo);
+    private bool ShowsVideo => WindowShare.Active || (Twitch.Active ? !Twitch.Starting : Link.Active ? !Link.Starting : HighPerformance.ShowsVideo);
 
-    /// <summary>Something is on the TV the remote can control: a party room, Twitch, or a window.</summary>
-    public bool Watching => WindowShare.Active || Twitch.Active || (HighPerformance.Active && HighPerformance.Status.RoomUrl.Length > 0);
+    /// <summary>Something is on the TV the remote can control: a party room, Twitch, a video link, or a window.</summary>
+    public bool Watching => WindowShare.Active || Twitch.Active || Link.Active || (HighPerformance.Active && HighPerformance.Status.RoomUrl.Length > 0);
 
     /// <summary>The video texture shared by the helper, on the game's GPU (created on first use).</summary>
     public SharedVideo Video
@@ -255,6 +259,7 @@ public sealed class Plugin : IDalamudPlugin
         Host.Tick();
         HighPerformance.Tick();
         Twitch.Tick();
+        Link.Tick();
         WindowShare.Tick();
         Queue.Tick(HighPerformance.Playback);
         Audio.Tick();
@@ -359,6 +364,56 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    private void OnLinkCommand(string rest)
+    {
+        // "together <link>" (or "share <link>"): open it on everyone's TV in the party.
+        var space = rest.IndexOf(' ');
+        if (space > 0 && rest[..space].ToLowerInvariant() is "together" or "share")
+        {
+            Link.Watch(rest[(space + 1)..].Trim(), together: true);
+            return;
+        }
+
+        switch (rest.ToLowerInvariant())
+        {
+            case "":
+                ChatGui.Print("Usage: /matinee link <link to a video page> | together <link> | share | join | out | in | check | stop", ChatPrefix);
+                break;
+            case "together" or "share":
+                // The link on your TV now, for everyone.
+                if (Link.Active)
+                    Link.Share();
+                else
+                    ChatGui.Print("Put a link on the TV first, or: /matinee link together <link>", ChatPrefix);
+                break;
+            case "join":
+                Link.JoinShared();
+                break;
+            case "out" or "popout":
+                Link.PopOut();
+                break;
+            case "in" or "popin":
+                Link.PopIn();
+                break;
+            case "check":
+                // What was found on the page, in numbers only (no links): for looking into a site that misbehaves.
+                if (Link.Active)
+                    ChatGui.Print($"Video link: {(Link.Status.Diagnostics.Length > 0 ? Link.Status.Diagnostics : "the page is still opening")}", ChatPrefix);
+                else
+                    ChatGui.Print("No video link is on the TV.", ChatPrefix);
+                if (Link.Sync is { State: not "off" } sync)
+                    ChatGui.Print($"Watching together: {(sync.State == "on" ? $"connected, {sync.Peers} in the party" : "connecting to the relay")}{(sync.Note.Length > 0 ? " · " + sync.Note : "")}", ChatPrefix);
+                break;
+            case "stop" or "off":
+                if (Link.Active)
+                    Link.Stop();
+                break;
+            default:
+                Link.Watch(rest);
+                break;
+        }
+    }
+
     private void OnWindowCommand(string rest)
     {
         switch (rest.ToLowerInvariant())
@@ -413,20 +468,31 @@ public sealed class Plugin : IDalamudPlugin
             case "play":
                 if (YouTubeSearch.FindVideoId(rest) is { } videoId)
                     Queue.PlayNow(new VideoInfo { Id = videoId });
+                else if (HighPerformance.FindW2gLink(rest) == null && VideoLink.Parse(rest) is { } page && !VideoLink.IsYouTube(page))
+                    Link.Watch(rest); // any other site: on your TV only, never into the party's room
                 else
                     HighPerformance.Play(rest);
                 break;
             case "pause" or "resume" or "toggle":
-                HighPerformance.Control(verb == "toggle" ? PlaybackCommands.Toggle : verb == "pause" ? "pause" : "play");
+                var playback = verb == "toggle" ? PlaybackCommands.Toggle : verb == "pause" ? "pause" : "play";
+                if (Link.Active)
+                    Link.Control(playback);
+                else
+                    HighPerformance.Control(playback);
                 break;
             case "seek":
-                HighPerformance.SeekText(rest);
+                if (Link.Active)
+                    Link.SeekText(rest);
+                else
+                    HighPerformance.SeekText(rest);
                 break;
             case "cc" or "subs" or "subtitles":
                 HighPerformance.Subtitles(rest.ToLowerInvariant() switch { "on" => true, "off" => false, _ => null });
                 break;
             case "vol" or "volume":
-                if (int.TryParse(rest, out var volume))
+                if (int.TryParse(rest, out var volume) && (Link.Active || Twitch.Active))
+                    Twitch.SetVolume(volume);
+                else if (int.TryParse(rest, out volume))
                     HighPerformance.Volume(volume);
                 else
                     ChatGui.Print("Usage: /matinee vol 0-100", ChatPrefix);
@@ -473,6 +539,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "window" or "win":
                 OnWindowCommand(rest);
+                break;
+            case "link" or "url" or "web":
+                OnLinkCommand(rest);
                 break;
             case "search" or "yt":
                 if (rest.Length == 0)
@@ -561,7 +630,7 @@ public sealed class Plugin : IDalamudPlugin
                 Benchmark.Start(Video.Device);
                 break;
             case "stop":
-                var also = Twitch.Active ? " and Twitch" : WindowShare.Active ? " and the app you shared" : "";
+                var also = Twitch.Active ? " and Twitch" : Link.Active ? " and the video link" : WindowShare.Active ? " and the app you shared" : "";
                 HighPerformance.Stop(everything: true);
                 Notify.Info(also.Length > 0 ? $"Stopped the party{also}" : "Left the party");
                 break;

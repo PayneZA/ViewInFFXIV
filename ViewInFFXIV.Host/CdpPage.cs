@@ -34,6 +34,9 @@ internal sealed class CdpPage : IDisposable
     /// <summary>URL of the target this client is attached to.</summary>
     public string Url { get; private init; } = "";
 
+    /// <summary>DevTools id of the target this client is attached to.</summary>
+    public string TargetId { get; private init; } = "";
+
     public static async Task<CdpPage> ConnectAsync(int port, CancellationToken ct)
     {
         // Our start page (or a web page), never an internal one like Edge's sync dialog.
@@ -60,7 +63,7 @@ internal sealed class CdpPage : IDisposable
 
         var socket = new ClientWebSocket();
         await socket.ConnectAsync(new Uri((string)target["webSocketDebuggerUrl"]!), ct).ConfigureAwait(false);
-        return new CdpPage(socket) { Url = (string?)target["url"] ?? "" };
+        return new CdpPage(socket) { Url = (string?)target["url"] ?? "", TargetId = (string?)target["id"] ?? "" };
     }
 
     /// <summary>Lists the URLs of all targets of the given type.</summary>
@@ -71,6 +74,21 @@ internal sealed class CdpPage : IDisposable
             .Where(t => (string?)t!["type"] == type)
             .Select(t => (string?)t!["url"] ?? "")
             .ToList();
+    }
+
+    /// <summary>Id, type and URL of every target (pages, frames from other sites, workers).</summary>
+    public static async Task<List<(string Id, string Type, string Url)>> ListTargetsAsync(int port, CancellationToken ct)
+    {
+        var json = await Http.GetStringAsync($"http://127.0.0.1:{port}/json/list", ct).ConfigureAwait(false);
+        return JsonNode.Parse(json)!.AsArray()
+            .Select(t => ((string?)t!["id"] ?? "", (string?)t!["type"] ?? "", (string?)t!["url"] ?? ""))
+            .ToList();
+    }
+
+    /// <summary>Closes a target, e.g. a window a page opened by itself.</summary>
+    public static async Task CloseTargetAsync(int port, string id, CancellationToken ct)
+    {
+        using var response = await Http.GetAsync($"http://127.0.0.1:{port}/json/close/{Uri.EscapeDataString(id)}", ct).ConfigureAwait(false);
     }
 
     /// <summary>Asks a Brave instance left over on this profile to close, so a fresh one can take the profile.</summary>
@@ -212,6 +230,10 @@ internal sealed class CdpPage : IDisposable
     }
 
     public Task NavigateAsync(string url, CancellationToken ct) => SendAsync("Page.navigate", new { url }, ct);
+
+    /// <summary>Runs the script in every page and frame this target loads from now on, before the page's own scripts.</summary>
+    public Task AddScriptOnNewDocumentAsync(string source, CancellationToken ct) =>
+        SendAsync("Page.addScriptToEvaluateOnNewDocument", new { source }, ct);
 
     public Task InsertTextAsync(string text, CancellationToken ct) => SendAsync("Input.insertText", new { text }, ct);
 

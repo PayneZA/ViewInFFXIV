@@ -149,7 +149,28 @@ internal sealed class PlayerControls
         return volume;
     }
 
-    /// <summary>Your Twitch volume (just you): mute button, bar and percentage on one line; set when you let go.</summary>
+    /// <summary>The video link's seek bar and time; seeks on release (just you).</summary>
+    public void DrawLinkSeek(StreamStatus link, float width)
+    {
+        var duration = Math.Max(1, link.Duration);
+        if (Ui.SeekBar("##lseek", (float)(link.Position / duration), width, ref seekDrag, out var hover))
+        {
+            plugin.Link.Control(PlaybackCommands.Seek(seekDrag!.Value * duration));
+            seekDrag = null;
+        }
+
+        if (hover is { } h)
+            ImGui.SetTooltip(WatchQueue.Clock(h * duration));
+
+        var shown = seekDrag is { } d ? d * duration : link.Position;
+        var start = ImGui.GetCursorPosX();
+        Ui.Dim(WatchQueue.Clock(shown));
+        var total = WatchQueue.Clock(duration);
+        ImGui.SameLine(start + width - ImGui.CalcTextSize(total).X);
+        Ui.Dim(total);
+    }
+
+    /// <summary>Your Twitch or video link volume (just you): mute button, bar and percentage on one line; set when you let go.</summary>
     public void DrawStreamVolume(float size, float barWidth)
     {
         var twitch = plugin.Twitch;
@@ -173,7 +194,7 @@ internal sealed class PlayerControls
         }
 
         if (hover is { } h)
-            ImGui.SetTooltip($"Your Twitch volume (just you): {(int)MathF.Round(h * 100)}%");
+            ImGui.SetTooltip($"Your volume (just you): {(int)MathF.Round(h * 100)}%");
         ImGui.SameLine();
         ImGui.SetCursorPosY(y + ((size - ImGui.GetTextLineHeight()) / 2));
         Ui.Dim($"{volume}%");

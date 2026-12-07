@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>5.7.0.1</Version>
+    <Version>5.8.0.1</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -9,8 +9,8 @@
     <Name>Matinee</Name>
     <InternalName>ViewInFFXIV</InternalName>
     <DalamudApiLevel>15</DalamudApiLevel>
-    <Punchline>Watch together on a TV in your house: YouTube, Twitch, or any app.</Punchline>
-    <Description>Put a TV on your wall and watch with friends. Start a watch party in one click and everyone sees the same YouTube video, in sync, with the sound coming from the screen. Or put a Twitch channel on the TV, or show any app from your PC. Search, queue and control it all without leaving the game. Needs Windows 10 or 11 and the free Brave browser. Open with /matinee.</Description>
+    <Punchline>Watch together on a TV in your house: YouTube, any video site, Twitch, or any app.</Punchline>
+    <Description>Put a TV on your wall and watch with friends. Start a watch party in one click and everyone sees the same video, in sync, with the sound coming from the screen: a YouTube video, or the video on any web page. Or put a Twitch channel on the TV, or show any app from your PC. Search, queue and control it all without leaving the game. Needs Windows 10 or 11 and the free Brave browser. Open with /matinee.</Description>
     <Tags>utility;housing;video;watchtogether;twitch;movienight</Tags>
     <RepoUrl>https://github.com/PayneZA/ViewInFFXIV</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/PayneZA/ViewInFFXIV/main/ViewInFFXIV/images/icon.png</IconUrl>

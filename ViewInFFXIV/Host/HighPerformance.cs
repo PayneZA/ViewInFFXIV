@@ -264,22 +264,22 @@ public sealed partial class HighPerformance
 
     public void Hide() => plugin.Host.Send(HostCommand.Managed(ManagedOps.Hide));
 
-    /// <summary>A party you start or join takes the TV back from Twitch or a shared window.</summary>
+    /// <summary>A party you start or join takes the TV back from Twitch, a video link or a shared window.</summary>
     private void EndTwitch()
     {
-        if (plugin.Twitch.Active)
+        if (plugin.Twitch.Active || plugin.Link.Active)
             plugin.Host.Send(HostCommand.Managed(ManagedOps.StreamStop));
         if (plugin.WindowShare.Active)
             plugin.Host.Send(HostCommand.Managed(ManagedOps.WindowStop));
     }
 
     /// <summary>
-    /// Leaves the party: closes its browser, and the helper too unless Twitch or a window is on the TV. With
-    /// <paramref name="everything"/>, those close as well.
+    /// Leaves the party: closes its browser, and the helper too unless Twitch, a video link or a window is on the TV.
+    /// With <paramref name="everything"/>, those close as well.
     /// </summary>
     public void Stop(bool everything = false)
     {
-        if ((plugin.Twitch.Active || plugin.WindowShare.Active) && !everything)
+        if ((plugin.Twitch.Active || plugin.Link.Active || plugin.WindowShare.Active) && !everything)
             plugin.Host.Send(HostCommand.Managed(ManagedOps.Stop));
         else
             plugin.Host.StopHost();
@@ -325,6 +325,11 @@ public sealed partial class HighPerformance
             {
                 Notify.Error("Sharing stopped unexpectedly");
                 Notify.Chat("Sharing your app on the TV stopped unexpectedly. Pick it again from /matinee.");
+            }
+            else if (!hadRoom && plugin.Link.WasActive)
+            {
+                Notify.Error("The video link stopped unexpectedly");
+                Notify.Chat("The video link stopped unexpectedly. Open it again from /matinee.");
             }
             else if (!hadRoom && plugin.Twitch.WasActive)
             {

@@ -28,7 +28,10 @@ public sealed class TwitchStream
 
     public StreamStatus Status => plugin.Host.Status.Stream;
 
-    public bool Active => plugin.Host.HelperAlive && Status.Active;
+    /// <summary>The stream browser shows Twitch (not a video link).</summary>
+    public bool Active => plugin.Host.HelperAlive && Status.Active && IsTwitch(Status);
+
+    private static bool IsTwitch(StreamStatus status) => status.Kind is "" or StreamKinds.Twitch;
 
     /// <summary>Twitch was on the TV as of the last tick (to word a helper crash).</summary>
     public bool WasActive { get; private set; }
@@ -108,7 +111,7 @@ public sealed class TwitchStream
             PopOut();
     }
 
-    /// <summary>Your Twitch volume (just you), 0-100.</summary>
+    /// <summary>Your volume for Twitch and video links (just you), 0-100.</summary>
     public void SetVolume(int volume)
     {
         plugin.Configuration.TwitchVolume = Math.Clamp(volume, 0, 100);
@@ -144,6 +147,10 @@ public sealed class TwitchStream
             SetForegroundWindow((nint)status.Hwnd);
             bringToFront = false;
         }
+
+        // The stream browser may show a video link instead: its notices are LinkVideo's.
+        if (!IsTwitch(status))
+            return;
 
         if (Active && status.State == "ready" && status.Channel == wanted && wanted != announced)
         {

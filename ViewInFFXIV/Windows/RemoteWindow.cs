@@ -8,7 +8,7 @@ namespace ViewInFFXIV.Windows;
 
 /// <summary>
 /// The mini remote: the title, seek bar and transport in a small bar you drag wherever it doesn't get in the way.
-/// It is only there during a party or Twitch, and it fades to faint while the mouse is elsewhere. Shown or hidden with the
+/// It is only there while something is on the TV, and it fades to faint while the mouse is elsewhere. Shown or hidden with the
 /// remote button in the main window, /matinee remote, Settings, or its own X.
 /// </summary>
 internal sealed class RemoteWindow : Window
@@ -66,10 +66,13 @@ internal sealed class RemoteWindow : Window
         var inner = ImGui.GetContentRegionAvail().X;
         var left = ImGui.GetCursorPosX();
         var twitch = plugin.Twitch;
+        var link = plugin.Link;
         var window = plugin.WindowShare;
-        var playback = twitch.Active || window.Active ? null : plugin.HighPerformance.Playback;
+        var playback = twitch.Active || link.Active || window.Active ? null : plugin.HighPerformance.Playback;
         if (window.Active)
             ImGui.TextUnformatted(Ui.Fit($"Sharing · {window.DisplayName}", inner - 64));
+        else if (link.Active)
+            ImGui.TextUnformatted(Ui.Fit(link.Starting ? "Opening the video…" : link.DisplayTitle, inner - 64));
         else if (twitch.Active)
             ImGui.TextUnformatted(Ui.Fit(twitch.Status.Offline ? $"{twitch.DisplayName} (offline)" : $"Twitch · {twitch.DisplayName}", inner - 64));
         else if (playback == null)
@@ -89,6 +92,12 @@ internal sealed class RemoteWindow : Window
         if (window.Active)
         {
             MainWindow.DrawWindowControls(plugin, 0.85f);
+        }
+        else if (link.Active)
+        {
+            if (link.CanSeek)
+                controls.DrawLinkSeek(link.Status, inner);
+            MainWindow.DrawLinkButtons(plugin, controls, 0.85f);
         }
         else if (twitch.Active)
         {

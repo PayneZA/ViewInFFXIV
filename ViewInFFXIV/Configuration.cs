@@ -171,8 +171,23 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Twitch channels you watched, newest first.</summary>
     public List<string> TwitchRecent { get; set; } = [];
 
-    /// <summary>Twitch volume, 0-100 (yours only).</summary>
+    /// <summary>Twitch and video link volume, 0-100 (yours only).</summary>
     public int TwitchVolume { get; set; } = 100;
+
+    /// <summary>
+    /// Video links can be watched together with the party, through Matinee's sync relay. What goes through it is
+    /// encrypted with a key from the party's invite, which the relay never sees.
+    /// </summary>
+    public bool WatchTogether { get; set; } = true;
+
+    /// <summary>A link a friend shares opens on your TV by itself, while you're watching the party.</summary>
+    public bool OpenSharedLinks { get; set; } = true;
+
+    /// <summary>
+    /// The sync relay friends meet on to watch links together (relay/ in the repository), the same for everyone in the
+    /// party. Empty: watching together is off.
+    /// </summary>
+    public string SyncRelay { get; set; } = "";
 
     /// <summary>"auto" (Brave, else Chrome, else Edge) or a browser id from <see cref="Shared.Browsers"/>.</summary>
     public string Browser { get; set; } = Shared.Browsers.Auto;

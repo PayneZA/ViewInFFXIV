@@ -16,9 +16,17 @@ internal sealed class HostForm : Form
     private readonly PipeServer pipe;
     private readonly ManagedBrowser managed = new(W2g.TheaterScript, waitForAdBlock: true);
     private readonly YouTubeControl youtube = new();
-    // The stream browser (Twitch): its own profile. While it runs, the TV shows it and the party is muted here.
-    private readonly ManagedBrowser stream = new(Twitch.TheaterScript, waitForAdBlock: false);
+    // The stream browser (Twitch, or a video link): its own profile per source. While it runs, the TV shows it and the
+    // party is muted here.
+    private readonly ManagedBrowser stream;
     private readonly Twitch twitch = new();
+    private readonly LinkPlayer link = new();
+    // Watching the link together with the party.
+    private readonly PartySync partySync;
+    // The link on the TV, or being opened (set before the page loads, so a friend's session is joined in time).
+    private volatile string linkTarget = "";
+    // What the stream browser shows; switched only on the stream queue.
+    private volatile IStreamSource streamSource;
     // A window of yours on the TV; while it is shared it beats the stream and the party.
     private readonly TvWindow window;
     // Browser commands run one after another in the order they arrived (start before join, and so on).
@@ -42,7 +50,7 @@ internal sealed class HostForm : Form
     private volatile string streamActivity = "";
     private volatile string? streamError;
     // The stream page has the video stretched (and the crop measured) since it was last opened or popped back in.
-    // Until then the TV shows nothing from it, so Twitch's own page never lands on the TV.
+    // Until then the TV shows nothing from it, so the site's own page never lands on the TV.
     private volatile bool streamClean;
     private IntPtr failedCaptureWindow;
     // Last spatial audio from the plugin, kept to give the party its sound back when the stream stops.
@@ -54,6 +62,9 @@ internal sealed class HostForm : Form
         // The plugin passes the game's process id; the helper (and its Brave) go away with the game.
         parentPid = args.Length >= 2 && args[0] == "--parent" && int.TryParse(args[1], out var pid) ? pid : 0;
         window = new TvWindow(parentPid);
+        streamSource = twitch;
+        stream = new ManagedBrowser(on => streamSource.TheaterScript(on), waitForAdBlock: false);
+        partySync = new PartySync(link, stream, () => roomUrl, () => streamSource == link && streamState is "starting" or "ready" ? linkTarget : "");
 
         pipe = new PipeServer(this);
         pageTimer = new System.Threading.Timer(_ =>
@@ -61,7 +72,7 @@ internal sealed class HostForm : Form
             _ = managed.RefreshCropAsync();
             _ = youtube.RefreshAsync(managed.IsRunning ? managed.Port : 0);
             _ = stream.RefreshCropAsync();
-            _ = twitch.RefreshAsync(stream.IsRunning ? stream.OpenPage : null);
+            _ = RefreshStreamAsync();
         }, null, 1000, 1000);
 
         Text = "Matinee Host";
@@ -146,14 +157,27 @@ internal sealed class HostForm : Form
             error = $"{managed.Browser?.Name ?? "The browser"} was closed. Start or join the party again.";
         }
 
+        var source = streamSource;
         var watching = stream.IsRunning;
-        var twitchState = streamState;
-        var twitchError = streamError;
-        if (twitchState == "ready" && !watching)
+        var shownStream = stream.Shown;
+        var sourceState = streamState;
+        var sourceError = streamError;
+        if (sourceState == "ready" && !watching)
         {
-            twitchState = "error";
-            twitchError = $"{stream.Browser?.Name ?? "The browser"} was closed. Start the channel again.";
+            sourceState = "error";
+            sourceError = $"{stream.Browser?.Name ?? "The browser"} was closed. {(source.Kind == StreamKinds.Link ? "Open the link again." : "Start the channel again.")}";
         }
+
+        var streamStatus = new StreamStatus
+        {
+            State = sourceState,
+            Kind = source.Kind,
+            Activity = streamActivity,
+            Error = sourceError,
+            Hwnd = stream.Hwnd.ToInt64(),
+            Shown = shownStream,
+        };
+        source.Fill(streamStatus, watching, shownStream);
 
         var playback = managed.IsRunning ? youtube.Status : null;
         var sample = playback != null && PlaybackStatus.IsW2gSample(playback.VideoId, playback.Title, playback.Author);
@@ -186,23 +210,8 @@ internal sealed class HostForm : Form
                 SampleVideo = sample,
             },
             Window = window.Status,
-            Stream = new StreamStatus
-            {
-                State = twitchState,
-                Activity = streamActivity,
-                Error = twitchError,
-                Channel = twitch.Channel,
-                Name = twitch.Name,
-                Title = twitch.Title,
-                Game = twitch.Game,
-                Offline = watching && twitch.Offline,
-                Playing = watching && twitch.Playing,
-                Stuck = watching && twitch.Stuck && !stream.Shown,
-                Missing = watching && twitch.Missing,
-                VideoHeight = twitch.VideoHeight,
-                Hwnd = stream.Hwnd.ToInt64(),
-                Shown = stream.Shown,
-            },
+            Stream = streamStatus,
+            Sync = partySync.Status(),
         };
     }
 
@@ -231,11 +240,35 @@ internal sealed class HostForm : Form
                 audioPan = command.Arg2;
                 ApplyAudio();
                 return;
-            case ManagedOps.Twitch or ManagedOps.StreamStop:
-                // Twitch takes the TV from a shared window.
-                if (command.Op == ManagedOps.Twitch)
+            case ManagedOps.Twitch or ManagedOps.Link or ManagedOps.StreamStop:
+                // Twitch or a link takes the TV from a shared window.
+                if (command.Op != ManagedOps.StreamStop)
                     StopWindow();
                 RunStream(command);
+                return;
+            case ManagedOps.StreamControl:
+                // Playback must feel instant, so it does not wait in the stream queue.
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        // Your button: everyone watching together does the same.
+                        if (streamSource == link && await link.ControlAsync(stream, command.Arg ?? "").ConfigureAwait(false) is { } after)
+                            partySync.UserAction(after.Paused, after.Position);
+                    }
+                    catch (Exception ex)
+                    {
+                        streamError = ex.Message;
+                    }
+                });
+                return;
+            case ManagedOps.Sync:
+                if (command.Arg == ManagedOps.SyncRelay)
+                    partySync.Configure(command.Arg2, command.Arg3);
+                else if (command.Arg == ManagedOps.SyncShare)
+                    partySync.ShareCurrent();
+                else if (command.Arg == ManagedOps.SyncRoom)
+                    partySync.SetDeveloperRoom(command.Arg2);
                 return;
             case ManagedOps.Window:
                 ShareWindow(command);
@@ -408,7 +441,7 @@ internal sealed class HostForm : Form
         }
     }
 
-    /// <summary>Puts one of your windows on the TV (Twitch closes; the party carries on, muted).</summary>
+    /// <summary>Puts one of your windows on the TV (Twitch or a link closes; the party carries on, muted).</summary>
     private void ShareWindow(HostCommand command)
     {
         if (long.TryParse(command.Arg4, out var luid))
@@ -451,7 +484,10 @@ internal sealed class HostForm : Form
         _ = youtube.ApplyAudioAsync(managed.Port);
         if (double.TryParse(gain, NumberStyles.Float, CultureInfo.InvariantCulture, out var g) && double.IsFinite(g)
             && double.TryParse(pan, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && double.IsFinite(p))
+        {
             twitch.SetAudio(g, p);
+            link.SetAudio(g, p);
+        }
     }
 
     private void RunStream(HostCommand command)
@@ -482,7 +518,10 @@ internal sealed class HostForm : Form
     {
         if (command.Op == ManagedOps.StreamStop)
         {
+            partySync.Detach();
+            linkTarget = "";
             twitch.Reset();
+            link.Reset();
             stream.Stop();
             streamState = "off";
             return;
@@ -490,26 +529,77 @@ internal sealed class HostForm : Form
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var ct = cts.Token;
-        var channel = TwitchChannel.Parse(command.Arg) ?? throw new InvalidOperationException($"\"{command.Arg}\" is not a Twitch channel.");
+        var isLink = command.Op == ManagedOps.Link;
+        string target, opening;
+        if (isLink)
+        {
+            var page = VideoLink.Parse(command.Arg) ?? throw new InvalidOperationException("That isn't a link to a web page.");
+            target = page.AbsoluteUri;
+            opening = $"Opening {VideoLink.Site(page)}";
+        }
+        else
+        {
+            target = TwitchChannel.Parse(command.Arg) ?? throw new InvalidOperationException($"\"{command.Arg}\" is not a Twitch channel.");
+            opening = $"Opening {target} on Twitch";
+        }
+
         if (string.IsNullOrWhiteSpace(command.Arg2))
             throw new InvalidOperationException("No browser profile folder was given.");
         if (long.TryParse(command.Arg4, out var luid))
             adapterLuid = luid;
 
         var browser = Browsers.ById(command.Arg3) ?? Browsers.Brave;
+        IStreamSource source = isLink ? link : twitch;
         streamState = "starting";
-        if (!stream.IsRunning || stream.Browser != browser)
+        // The TV stays blank from here until the new page is clean.
+        streamClean = false;
+        if (streamSource != source)
+        {
+            streamSource.Reset();
+            streamSource = source;
+        }
+
+        // Watching together: join a friend's session before the page loads; anything else leaves (or ends) it.
+        var mode = isLink ? command.Arg5 ?? "" : "";
+        linkTarget = isLink ? target : "";
+        if (mode.StartsWith(ManagedOps.LinkJoin, StringComparison.Ordinal))
+            partySync.Join(mode[ManagedOps.LinkJoin.Length..], target);
+        else
+            partySync.Detach();
+
+        // Each source keeps its own profile (a site's sign-in and age check stay apart from Twitch's).
+        if (!stream.IsRunning || stream.Browser != browser || stream.ProfileDir != command.Arg2)
         {
             streamActivity = $"Starting {browser.Name}";
-            twitch.Reset();
+            source.Reset();
+            stream.WaitForAdBlock = isLink;
             await stream.StartAsync(command.Arg2, browser, a => streamActivity = a, ct).ConfigureAwait(false);
         }
 
-        streamActivity = $"Opening {channel} on Twitch";
-        streamClean = false;
-        await twitch.OpenAsync(stream.Page, channel, ct).ConfigureAwait(false);
+        streamActivity = opening;
+        if (isLink)
+            await link.OpenAsync(stream.Page, target, ct).ConfigureAwait(false);
+        else
+            await twitch.OpenAsync(stream.Page, target, ct).ConfigureAwait(false);
         await CleanStreamAsync().ConfigureAwait(false);
+        // Shared before it says ready, so the plugin's notice already knows it's for everyone.
+        if (mode == ManagedOps.LinkShare)
+            partySync.StartSharing(target);
         streamState = "ready";
+    }
+
+    // Every second: read the stream page, then keep it with the party's if watching together.
+    private async Task RefreshStreamAsync()
+    {
+        try
+        {
+            await streamSource.RefreshAsync(stream).ConfigureAwait(false);
+            await partySync.TickAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // next second
+        }
     }
 
     /// <summary>
@@ -525,7 +615,7 @@ internal sealed class HostForm : Form
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 if (stream.OpenPage is { } page
-                    && await page.EvalAsync(Twitch.ReadyScript, cts.Token).ConfigureAwait(false) is { ValueKind: System.Text.Json.JsonValueKind.True })
+                    && await page.EvalAsync(streamSource.ReadyScript, cts.Token).ConfigureAwait(false) is { ValueKind: System.Text.Json.JsonValueKind.True })
                 {
                     await stream.RefreshCropAsync().ConfigureAwait(false);
                     break;
@@ -579,10 +669,12 @@ internal sealed class HostForm : Form
             guardTimer.Stop();
             guardTimer.Dispose();
             pageTimer.Dispose();
+            partySync.Dispose();
             parent?.Dispose();
             youtube.Dispose();
             capture?.Dispose();
             twitch.Dispose();
+            link.Dispose();
             stream.Dispose();
             managed.Dispose();
             pipe.Dispose();

@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "matinee-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // On a workers.dev address; for a domain of your own, see README.md.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Nothing to log: the relay only ever sees encrypted messages.
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // The free plan needs SQLite-backed Durable Objects (the relay stores nothing in it).
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}
