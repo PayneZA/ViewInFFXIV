@@ -56,6 +56,10 @@ public sealed class HostStatus
     /// <summary>One of your windows on the TV. While it is shared, the TV shows it instead of Twitch or the party.</summary>
     [JsonPropertyName("window")]
     public WindowStatus Window { get; set; } = new();
+
+    /// <summary>Watching a link together with the party.</summary>
+    [JsonPropertyName("sync")]
+    public PartySyncStatus Sync { get; set; } = new();
 }
 
 /// <summary>A window of yours on the TV, fitted with its aspect ratio kept.</summary>
@@ -129,12 +133,27 @@ public sealed class WindowStatus
     public bool Active => State == "ready";
 }
 
-/// <summary>A live stream on the TV (Twitch), in its own browser and profile.</summary>
+/// <summary>What the stream browser shows.</summary>
+public static class StreamKinds
+{
+    public const string Twitch = "twitch";
+
+    /// <summary>The video on a web page, from any site.</summary>
+    public const string Link = "link";
+}
+
+/// <summary>
+/// The stream browser: a Twitch channel or the video on a web page, in its own browser and profile, on your TV only.
+/// </summary>
 public sealed class StreamStatus
 {
     /// <summary>off, starting, ready, error.</summary>
     [JsonPropertyName("state")]
     public string State { get; set; } = "off";
+
+    /// <summary><see cref="StreamKinds.Twitch"/> or <see cref="StreamKinds.Link"/> (empty from an older helper: Twitch).</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "";
 
     [JsonPropertyName("activity")]
     public string Activity { get; set; } = "";
@@ -182,6 +201,41 @@ public sealed class StreamStatus
     /// <summary>Popped out onto your monitor.</summary>
     [JsonPropertyName("shown")]
     public bool Shown { get; set; }
+
+    // ── The video link only ──
+
+    /// <summary>The page that was opened.</summary>
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = "";
+
+    /// <summary>The site the page is on now, e.g. "vimeo.com".</summary>
+    [JsonPropertyName("site")]
+    public string Site { get; set; } = "";
+
+    /// <summary>The video has a picture (playing or paused) and is on the TV.</summary>
+    [JsonPropertyName("picture")]
+    public bool Picture { get; set; }
+
+    [JsonPropertyName("paused")]
+    public bool Paused { get; set; }
+
+    [JsonPropertyName("position")]
+    public double Position { get; set; }
+
+    /// <summary>Length in seconds; 0 while unknown or for a live video.</summary>
+    [JsonPropertyName("duration")]
+    public double Duration { get; set; }
+
+    [JsonPropertyName("live")]
+    public bool Live { get; set; }
+
+    /// <summary>The site protects the video (DRM): Windows hands the capture a black picture.</summary>
+    [JsonPropertyName("protected")]
+    public bool Protected { get; set; }
+
+    /// <summary>What was found on the page, in numbers (no links), for /matinee link check.</summary>
+    [JsonPropertyName("diag")]
+    public string Diagnostics { get; set; } = "";
 
     [JsonIgnore]
     public bool Active => State is "starting" or "ready";
@@ -290,4 +344,59 @@ public sealed class PlaybackStatus
 
     [JsonPropertyName("droppedFrames")]
     public int DroppedFrames { get; set; }
+}
+
+/// <summary>Links watched together: the helper's connection to the relay, your part in it, and what friends share.</summary>
+public sealed class PartySyncStatus
+{
+    /// <summary>"off" (no party, or no relay), "connecting" or "on".</summary>
+    [JsonPropertyName("state")]
+    public string State { get; set; } = "off";
+
+    /// <summary>The relay the plugin asked for (empty: off), so the plugin can tell a fresh helper.</summary>
+    [JsonPropertyName("relay")]
+    public string Relay { get; set; } = "";
+
+    /// <summary>Players connected for the party, you included.</summary>
+    [JsonPropertyName("peers")]
+    public int Peers { get; set; }
+
+    /// <summary>"" (on your own), <see cref="SyncRoles.Sharing"/> or <see cref="SyncRoles.Following"/>.</summary>
+    [JsonPropertyName("role")]
+    public string Role { get; set; } = "";
+
+    [JsonPropertyName("sid")]
+    public string Session { get; set; } = "";
+
+    /// <summary>Who shares the video you follow.</summary>
+    [JsonPropertyName("by")]
+    public string By { get; set; } = "";
+
+    /// <summary>Following: within a moment of the one who shares it.</summary>
+    [JsonPropertyName("inSync")]
+    public bool InSync { get; set; }
+
+    /// <summary>A video a friend shares with the party that you aren't watching (its session, link and sharer).</summary>
+    [JsonPropertyName("offerSid")]
+    public string OfferSession { get; set; } = "";
+
+    [JsonPropertyName("offerUrl")]
+    public string OfferUrl { get; set; } = "";
+
+    [JsonPropertyName("offerBy")]
+    public string OfferBy { get; set; } = "";
+
+    /// <summary>The last session its sharer ended.</summary>
+    [JsonPropertyName("ended")]
+    public string Ended { get; set; } = "";
+
+    /// <summary>For /matinee link check: how syncing is going, in a few words (never the link).</summary>
+    [JsonPropertyName("note")]
+    public string Note { get; set; } = "";
+}
+
+public static class SyncRoles
+{
+    public const string Sharing = "sharing";
+    public const string Following = "following";
 }

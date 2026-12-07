@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using ViewInFFXIV.Shared;
 
 namespace ViewInFFXIV.Host;
 
@@ -8,7 +9,7 @@ namespace ViewInFFXIV.Host;
 /// The TV only ever shows the video: while parked, the video is stretched over the page, and when there is no
 /// picture (offline, loading, a content warning) our own black card covers Twitch's page instead.
 /// </summary>
-internal sealed class Twitch : IDisposable
+internal sealed class Twitch : IStreamSource, IDisposable
 {
     // Live, but no picture for this long: something on the page wants the user (pop out and look).
     private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(12);
@@ -23,7 +24,7 @@ internal sealed class Twitch : IDisposable
     /// For <see cref="ManagedBrowser"/>: while parked, the video fills the page and, without a picture, a card says
     /// why; popped out, Twitch's page is back as it is. Returns true while stretched.
     /// </summary>
-    public static string TheaterScript(bool on) => $$"""
+    public string TheaterScript(bool on) => $$"""
         (on => {
           let style = document.getElementById('viewinffxiv-theater');
           let card = document.getElementById('viewinffxiv-card');
@@ -67,7 +68,7 @@ internal sealed class Twitch : IDisposable
     /// Stretches the video now and returns true once the player page (not the start page) is loaded, so the TV
     /// never shows Twitch's page while the timer has yet to catch up.
     /// </summary>
-    public static string ReadyScript => $"location.host === 'player.twitch.tv' && ({TheaterScript(true)})";
+    public string ReadyScript => $"location.host === 'player.twitch.tv' && ({TheaterScript(true)})";
 
     // Reads the player and keeps it playing at full volume (our gain node sets the level). It never clicks anything
     // on the page: a content warning shows as "stuck", and the user pops out to answer it.
@@ -121,6 +122,8 @@ internal sealed class Twitch : IDisposable
     private volatile bool audioDirty = true;
     private DateTime pictureSeenUtc = DateTime.UtcNow;
 
+    public string Kind => StreamKinds.Twitch;
+
     /// <summary>The channel on the TV ("" while none).</summary>
     public string Channel { get; private set; } = "";
 
@@ -157,6 +160,8 @@ internal sealed class Twitch : IDisposable
             gate.Release();
         }
     }
+
+    public Task RefreshAsync(ManagedBrowser browser) => RefreshAsync(browser.IsRunning ? browser.OpenPage : null);
 
     /// <summary>Called every second while the stream browser runs.</summary>
     public async Task RefreshAsync(CdpPage? page)
@@ -218,6 +223,19 @@ internal sealed class Twitch : IDisposable
         }
 
         audioDirty = await page.EvalAsync(script, ct).ConfigureAwait(false) is not { ValueKind: JsonValueKind.True };
+    }
+
+    public void Fill(StreamStatus status, bool watching, bool shown)
+    {
+        status.Channel = Channel;
+        status.Name = Name;
+        status.Title = Title;
+        status.Game = Game;
+        status.Offline = watching && Offline;
+        status.Playing = watching && Playing;
+        status.Stuck = watching && Stuck && !shown;
+        status.Missing = watching && Missing;
+        status.VideoHeight = VideoHeight;
     }
 
     public void Reset()

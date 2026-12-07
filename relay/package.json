@@ -1,0 +1,12 @@
+{
+  "name": "matinee-sync-relay",
+  "private": true,
+  "description": "Matinee's sync relay: passes end-to-end encrypted watch-together messages between the players in a party.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

@@ -95,8 +95,8 @@ internal sealed class UiScreenWindow : Window
         Ui.RoundedImage(plugin.Picture, size, rounding, FontAwesomeIcon.Tv);
 
         var dl = ImGui.GetWindowDrawList();
-        // Twitch and a shared window bring their own picture (or "offline" card) and have no player controls here.
-        var ownPicture = plugin.Twitch.Active || plugin.WindowShare.Active;
+        // Twitch, a video link and a shared window bring their own picture (or card) and have no player controls here.
+        var ownPicture = plugin.Twitch.Active || plugin.Link.Active || plugin.WindowShare.Active;
         var playback = ownPicture ? null : plugin.HighPerformance.Playback;
         if (playback == null && !ownPicture)
         {

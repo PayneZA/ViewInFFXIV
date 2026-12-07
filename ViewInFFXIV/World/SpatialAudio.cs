@@ -31,7 +31,7 @@ public sealed class SpatialAudio
     public void Tick()
     {
         var party = plugin.HighPerformance;
-        var twitch = plugin.Twitch.Active;
+        var twitch = plugin.Twitch.Active || plugin.Link.Active;
         if (!twitch && (!party.Active || party.Playback == null))
         {
             // A new video page starts at full volume; send again once it plays.
@@ -39,7 +39,8 @@ public sealed class SpatialAudio
             return;
         }
 
-        // Twitch has no player volume of ours: your Twitch volume rides on the same gain. Switching sends afresh.
+        // Twitch and video links have no player volume of ours: your volume for them rides on the same gain. Switching
+        // sends afresh.
         if (twitch != sentTwitch)
         {
             sentTwitch = twitch;

@@ -2,8 +2,8 @@
   {
     "Author": "PayneZA",
     "Name": "Matinee",
-    "Punchline": "Watch together on a TV in your house: YouTube, Twitch, or any app.",
-    "Description": "Put a TV on your wall and watch with friends. Start a watch party in one click and everyone sees the same YouTube video, in sync, with the sound coming from the screen. Or put a Twitch channel on the TV, or show any app from your PC. Search, queue and control it all without leaving the game. Needs Windows 10 or 11 and the free Brave browser. Open with /matinee.",
+    "Punchline": "Watch together on a TV in your house: YouTube, any video site, Twitch, or any app.",
+    "Description": "Put a TV on your wall and watch with friends. Start a watch party in one click and everyone sees the same video, in sync, with the sound coming from the screen: a YouTube video, or the video on any web page. Or put a Twitch channel on the TV, or show any app from your PC. Search, queue and control it all without leaving the game. Needs Windows 10 or 11 and the free Brave browser. Open with /matinee.",
     "InternalName": "ViewInFFXIV",
     "AssemblyVersion": "5.7.0.1",
     "TestingAssemblyVersion": "5.7.0.1",

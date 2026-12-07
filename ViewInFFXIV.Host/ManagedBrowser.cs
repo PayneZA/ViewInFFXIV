@@ -21,6 +21,9 @@ internal sealed record CropRect(float Left, float Top, float Right, float Bottom
 /// <param name="waitForAdBlock">On a brand-new Brave profile, wait for the ad-block lists before the first page.</param>
 internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool waitForAdBlock) : IDisposable
 {
+    /// <summary>On a brand-new Brave profile, wait for the ad-block lists before the first page (read at start).</summary>
+    public bool WaitForAdBlock { get; set; } = waitForAdBlock;
+
     public const int WindowWidth = 1920;
     public const int WindowHeight = 1080;
 
@@ -65,6 +68,9 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
     /// <summary>The browser running (or last started).</summary>
     public BrowserInfo? Browser { get; private set; }
 
+    /// <summary>The profile folder it runs on (or last started on).</summary>
+    public string? ProfileDir { get; private set; }
+
     private string BrowserName => Browser?.Name ?? "the browser";
 
     /// <summary>DevTools port of the running instance, 0 when not running.</summary>
@@ -99,11 +105,12 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
 
     public async Task StartAsync(string profileDir, BrowserInfo browser, Action<string> progress, CancellationToken ct)
     {
-        if (IsRunning && page is { IsOpen: true } && Browser == browser)
+        if (IsRunning && page is { IsOpen: true } && Browser == browser && ProfileDir == profileDir)
             return;
 
         Stop();
         Browser = browser;
+        ProfileDir = profileDir;
         var exe = Browsers.Find(browser)
             ?? throw new InvalidOperationException($"{browser.Name} is not installed. Pick another browser under Settings.");
 
@@ -180,7 +187,7 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
 
         // A brand-new Brave profile downloads its ad-block lists after launch; pages opened before they
         // arrive show ads. Give the lists a moment on first run.
-        if (firstRun && waitForAdBlock && browser == Browsers.Brave)
+        if (firstRun && WaitForAdBlock && browser == Browsers.Brave)
         {
             progress("Downloading Brave's ad-block lists (first run only)");
             var listDir = Path.Combine(profileDir, AdBlockComponentId);
@@ -310,7 +317,16 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
             // look inside that frame and narrow the crop to the video itself.
             if (v.GetProperty("src").GetString() is { Length: > 0 } src && Uri.TryCreate(src, UriKind.Absolute, out var srcUri))
             {
-                var inner = await page.EvalInFrameAsync(srcUri.GetLeftPart(UriPartial.Path), LargestMediaScript, cts.Token).ConfigureAwait(false);
+                JsonElement? inner = null;
+                try
+                {
+                    inner = await page.EvalInFrameAsync(srcUri.GetLeftPart(UriPartial.Path), LargestMediaScript, cts.Token).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException)
+                {
+                    // A frame from another site runs in its own process, out of reach here: keep the frame's rectangle.
+                }
+
                 if (inner is { ValueKind: JsonValueKind.Object } i && i.GetProperty("found").GetBoolean())
                 {
                     var ix = i.GetProperty("x").GetDouble();

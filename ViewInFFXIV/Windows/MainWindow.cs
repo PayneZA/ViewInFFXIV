@@ -147,9 +147,13 @@ public sealed partial class MainWindow : Window, IDisposable
         var helper = plugin.Host.HelperAlive;
 
         var window = WindowShare.Active;
-        var twitch = Twitch.Active || window;
+        // Something of yours is on the TV instead of the party.
+        var twitch = Twitch.Active || Link.Active || window;
         if (window)
             Ui.Pill(WindowShare.Stuck ? "● SHARING · paused" : "● SHARING", WindowShare.Stuck ? Ui.Warn : Ui.Live, filled: true);
+        else if (Link.Active)
+            Ui.Pill(Link.Starting ? "◌ Opening…" : Link.Status.Playing ? "● VIDEO" : Link.Status.Paused ? "● Video · paused" : "● Video · waiting",
+                Link.Status.Playing ? Ui.Live : Link.Status.Paused ? Ui.TextDim : Ui.Warn, filled: Link.Status.Playing);
         else if (twitch)
             Ui.Pill(Twitch.Starting ? "◌ Twitch…" : Twitch.Status.Playing ? "● TWITCH" : "● Twitch · offline", Twitch.Status.Playing ? Ui.Live : Ui.TextDim, filled: Twitch.Status.Playing);
         else if (Party.Connecting)
@@ -202,6 +206,8 @@ public sealed partial class MainWindow : Window, IDisposable
         {
             ImGui.SameLine();
             DrawTwitchPopupButton();
+            ImGui.SameLine();
+            DrawLinkPopupButton();
             ImGui.SameLine();
             DrawWindowPopupButton();
         }
@@ -277,6 +283,12 @@ public sealed partial class MainWindow : Window, IDisposable
             return;
         }
 
+        if (Link.Active)
+        {
+            DrawLink();
+            return;
+        }
+
         var status = Party.Status;
         if (!Party.Active || status.RoomUrl.Length == 0)
         {
@@ -288,6 +300,7 @@ public sealed partial class MainWindow : Window, IDisposable
             {
                 DrawWelcome();
                 DrawTwitchWelcome();
+                DrawLinkWelcome();
                 DrawWindowWelcome();
                 // Hidden: determined not needed on the start page. Kept (not for removal) in case it returns.
                 // DrawWatchAgain();
@@ -296,6 +309,7 @@ public sealed partial class MainWindow : Window, IDisposable
             return;
         }
 
+        DrawLinkOffer();
         DrawPlayer();
         DrawSearchBox();
         DrawLists();
@@ -555,9 +569,14 @@ public sealed partial class MainWindow : Window, IDisposable
             return;
         }
 
+        // A w2g or YouTube link goes to the room as before; a link from any other site plays on your TV only, so it
+        // never reaches the party's room (w2g ignored them anyway).
         if (UrlRegex().Match(text) is { Success: true } url)
         {
-            Party.Play(url.Value);
+            if (HighPerformance.FindW2gLink(url.Value) != null || (VideoLink.Parse(url.Value) is { } page && VideoLink.IsYouTube(page)))
+                Party.Play(url.Value);
+            else if (!Link.Watch(url.Value))
+                return;
             searchInput = "";
             return;
         }
@@ -941,6 +960,30 @@ public sealed partial class MainWindow : Window, IDisposable
             if (ImGui.Checkbox("Mini remote: a small control bar you can drag anywhere", ref remote))
                 plugin.ToggleRemote();
             Ui.Dim("Only during a party; it fades while you're not using it. Also the remote button at the top, or /matinee remote.");
+        });
+
+        Ui.Card("together", _ =>
+        {
+            ImGui.TextUnformatted("Video links with the party");
+            var together = config.WatchTogether;
+            if (ImGui.Checkbox("Watch video links together with the party", ref together))
+            {
+                config.WatchTogether = together;
+                config.Save();
+            }
+
+            Ui.Dim("Friends in your party with Matinee keep a shared link in step through Matinee's sync relay. It's encrypted with a key from your party's invite: the relay never sees the links.");
+            using (Dalamud.Interface.Utility.Raii.ImRaii.Disabled(!together))
+            {
+                var open = config.OpenSharedLinks;
+                if (ImGui.Checkbox("Open a link a friend shares by itself, while you're watching the party", ref open))
+                {
+                    config.OpenSharedLinks = open;
+                    config.Save();
+                }
+            }
+
+            Ui.Dim("Otherwise Matinee asks first. Either way, one click takes you back to the party.");
         });
 
         Ui.Card("sound", width =>

@@ -52,6 +52,13 @@ Not supported: Linux / Steam Deck / Mac (Wine has no Windows.Graphics.Capture), 
   button takes you back. Offline channels show a plain "offline" card until they go live. Pop out shows Twitch's
   page on your monitor if it asks something (a content warning, for example); pop in puts it back on the TV.
   Twitch's own ads do show.
+- **A video from any site** — paste the link of a page with a video on it and only the video shows on the TV. It's
+  just for you by default: the link never goes into the party's room. In a party, **Watch together** puts it on the
+  TV of every friend with Matinee instead, kept in step: play, pause and seek from anyone go to everyone. Each
+  player's TV loads the page itself, in its own browser profile, so if the site asks for an age check or a click
+  first, pop out once, answer it, and pop back in. The sync goes through Matinee's small relay (`relay/`): messages
+  are encrypted with a key from your party's invite, so the relay never sees the links, and it stores nothing (like
+  any server, it does see the IP address you connect from). It can be turned off in Settings.
 - **Share an app on the TV** — pick any app (a video player, a browser, a second game client) and it shows on the
   screen just as it looks, aspect ratio kept, without its title bar. It stays where it is on your screen. If it gets
   paused, the plugin says why in plain words with the one button that fixes it: **Show it again** when it's minimised,
@@ -80,6 +87,8 @@ Everything is in the window; these are for macros and chat.
 | `/matinee mode [game\|ui]` | Put the TV in game or on your UI (no argument: switch) |
 | `/matinee remote` | Show or hide the mini remote |
 | `/matinee twitch <channel>` / `twitch out\|in\|stop` | Put a Twitch channel on the TV / pop its page out or in / stop it |
+| `/matinee link <link>` / `link together <link>` | Put the video on a web page on your TV / on everyone's TV in the party |
+| `/matinee link share` / `link join` / `link out\|in\|check\|stop` | Share the link on your TV with the party / watch what a friend shares / pop out or in, check, stop |
 | `/matinee window <app>` / `window show\|bigger\|move\|stop` | Share an app on the TV (no name lists them) / show it again, make it bigger, move it to your other monitor / stop |
 | `/matinee browser auto\|brave\|chrome\|edge` | Pick the browser (switches a running party over) |
 | `/matinee stop` | Leave the party, stop Twitch or sharing, and close the browsers |
