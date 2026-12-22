@@ -1110,6 +1110,19 @@ public sealed partial class MainWindow : Window, IDisposable
                 if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Stop, "Close the browser"))
                     Party.Stop();
             }
+
+            ImGui.BeginDisabled(plugin.CacheCleaner.Busy);
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Broom, "Clear w2g cache"))
+                plugin.CacheCleaner.Clear(partyOnly: true);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Only the watch party's browser: w2g and the videos played in it.");
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Broom, "Clear all cache"))
+                plugin.CacheCleaner.Clear(partyOnly: false);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("The watch party, Twitch and video links.");
+            ImGui.EndDisabled();
+            Ui.Dim("You stay signed in. An open page picks this up the next time it loads.");
         });
 
         Ui.Card("diagnostics", _ =>

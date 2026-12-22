@@ -80,7 +80,7 @@ public sealed class LinkVideo
 
     /// <summary>Each browser keeps its own profile for links, apart from the party's and Twitch's.</summary>
     private static string ProfileDirectory(BrowserInfo browser) =>
-        Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "Browser", "Link-" + (browser == Browsers.Brave ? "Brave" : browser == Browsers.Chrome ? "Chrome" : "Edge"));
+        BrowserProfiles.Folder(Plugin.PluginInterface.GetPluginConfigDirectory(), BrowserProfiles.Link, browser);
 
     /// <summary>
     /// Puts the video on the linked page on the TV, for you only or (together) for everyone in the party. A Twitch link

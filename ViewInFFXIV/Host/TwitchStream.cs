@@ -44,7 +44,7 @@ public sealed class TwitchStream
 
     /// <summary>Each browser keeps its own Twitch profile, apart from the party's.</summary>
     private static string ProfileDirectory(BrowserInfo browser) =>
-        Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "Browser", "Twitch-" + (browser == Browsers.Brave ? "Brave" : browser == Browsers.Chrome ? "Chrome" : "Edge"));
+        BrowserProfiles.Folder(Plugin.PluginInterface.GetPluginConfigDirectory(), BrowserProfiles.Twitch, browser);
 
     /// <summary>Puts a channel ("name" or a twitch.tv link) on the TV. Returns false if the text is not one.</summary>
     public bool Watch(string text)

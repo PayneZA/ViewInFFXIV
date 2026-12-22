@@ -123,6 +123,17 @@ public static class ManagedOps
     /// <summary>Spatial audio: Arg = gain 0..1, Arg2 = pan -1..1 (invariant culture), applied on top of the volume.</summary>
     public const string Audio = "ffAudio";
 
+    /// <summary>
+    /// Empties the browser cache, running browsers included; sign-ins stay. Arg = the plugin's configuration folder,
+    /// Arg2 = <see cref="CacheParty"/> or <see cref="CacheAll"/>, Arg3 = a request id that comes back in
+    /// <see cref="HostStatus.CacheClear"/> when it is done.
+    /// </summary>
+    public const string ClearCache = "ffClearCache";
+
+    public const string CacheParty = "party";
+
+    public const string CacheAll = "all";
+
     public static bool IsManaged(string op) => op.StartsWith("ff", StringComparison.Ordinal);
 }
 

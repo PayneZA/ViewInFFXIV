@@ -53,6 +53,7 @@ internal sealed class HostForm : Form
     // Until then the TV shows nothing from it, so the site's own page never lands on the TV.
     private volatile bool streamClean;
     private IntPtr failedCaptureWindow;
+    private volatile CacheClearStatus cacheClear = new();
     // Last spatial audio from the plugin, kept to give the party its sound back when the stream stops.
     private string? audioGain;
     private string? audioPan;
@@ -212,6 +213,7 @@ internal sealed class HostForm : Form
             Window = window.Status,
             Stream = streamStatus,
             Sync = partySync.Status(),
+            CacheClear = cacheClear,
         };
     }
 
@@ -269,6 +271,9 @@ internal sealed class HostForm : Form
                     partySync.ShareCurrent();
                 else if (command.Arg == ManagedOps.SyncRoom)
                     partySync.SetDeveloperRoom(command.Arg2);
+                return;
+            case ManagedOps.ClearCache:
+                _ = ClearCacheAsync(command.Arg ?? "", command.Arg2 == ManagedOps.CacheAll, command.Arg3 ?? "");
                 return;
             case ManagedOps.Window:
                 ShareWindow(command);
@@ -632,6 +637,43 @@ internal sealed class HostForm : Form
         // On a timeout the timer's theater pass takes over within a second.
         if (!stream.Shown)
             streamClean = true;
+    }
+
+    /// <summary>
+    /// Runs in each browser's own queue, so a profile is never emptied while its browser is starting. A failure is
+    /// reported on its own: it says nothing about the party or the stream. UI thread.
+    /// </summary>
+    private async Task ClearCacheAsync(string root, bool all, string request)
+    {
+        var party = managedChain.ContinueWith(
+            _ => Clear(managed, BrowserProfiles.Existing(root, BrowserProfiles.Party)),
+            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+        managedChain = party;
+
+        var streams = Task.FromResult<string?>(null);
+        if (all)
+        {
+            streams = streamChain.ContinueWith(
+                _ => Clear(stream, BrowserProfiles.Existing(root, BrowserProfiles.Twitch).Concat(BrowserProfiles.Existing(root, BrowserProfiles.Link))),
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            streamChain = streams;
+        }
+
+        var errors = await Task.WhenAll(party, streams).ConfigureAwait(false);
+        cacheClear = new CacheClearStatus { Request = request, Error = errors.FirstOrDefault(e => e != null) };
+
+        static async Task<string?> Clear(ManagedBrowser browser, IEnumerable<string> profiles)
+        {
+            try
+            {
+                await browser.ClearCacheAsync(profiles, CancellationToken.None).ConfigureAwait(false);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex is OperationCanceledException ? "The browser didn't answer." : ex.Message;
+            }
+        }
     }
 
     private void RequireRunning(string activity)

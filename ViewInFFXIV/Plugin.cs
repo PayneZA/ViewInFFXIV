@@ -50,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     public ScreenRenderer Renderer { get; }
 
     public HighPerformance HighPerformance { get; }
+    public CacheCleaner CacheCleaner { get; }
 
     public TwitchStream Twitch { get; }
 
@@ -110,6 +111,7 @@ public sealed class Plugin : IDalamudPlugin
         Renderer.Initialize(PluginInterface, Log);
 
         HighPerformance = new HighPerformance(this);
+        CacheCleaner = new CacheCleaner(this);
         Twitch = new TwitchStream(this);
         Link = new LinkVideo(this);
         WindowShare = new WindowShare(this);
@@ -258,6 +260,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Host.Tick();
         HighPerformance.Tick();
+        CacheCleaner.Tick();
         Twitch.Tick();
         Link.Tick();
         WindowShare.Tick();

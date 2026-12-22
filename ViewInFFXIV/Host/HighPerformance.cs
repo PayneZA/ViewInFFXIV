@@ -59,7 +59,7 @@ public sealed partial class HighPerformance
 
     /// <summary>Each browser keeps its own ViewInFFXIV profile (Brave's is the original "Brave" folder).</summary>
     private static string ProfileDirectory(BrowserInfo browser) =>
-        Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "Browser", browser == Browsers.Brave ? "Brave" : browser == Browsers.Chrome ? "Chrome" : "Edge");
+        BrowserProfiles.Folder(Plugin.PluginInterface.GetPluginConfigDirectory(), BrowserProfiles.Party, browser);
 
     public void Start()
     {

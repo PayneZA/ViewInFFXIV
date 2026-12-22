@@ -60,6 +60,19 @@ public sealed class HostStatus
     /// <summary>Watching a link together with the party.</summary>
     [JsonPropertyName("sync")]
     public PartySyncStatus Sync { get; set; } = new();
+
+    /// <summary>The last finished <see cref="ManagedOps.ClearCache"/>.</summary>
+    [JsonPropertyName("cacheClear")]
+    public CacheClearStatus CacheClear { get; set; } = new();
+}
+
+public sealed class CacheClearStatus
+{
+    [JsonPropertyName("request")]
+    public string Request { get; set; } = "";
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
 }
 
 /// <summary>A window of yours on the TV, fitted with its aspect ratio kept.</summary>

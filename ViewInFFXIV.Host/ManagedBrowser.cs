@@ -379,6 +379,21 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
         }
     }
 
+    /// <summary>
+    /// Empties the cache of these profiles. The one this browser runs on is emptied by the browser itself, without
+    /// closing it; pages pick that up the next time they load.
+    /// </summary>
+    public async Task ClearCacheAsync(IEnumerable<string> profiles, CancellationToken ct)
+    {
+        foreach (var profile in profiles)
+        {
+            if (IsRunning && string.Equals(profile, ProfileDir, StringComparison.OrdinalIgnoreCase))
+                await Page.SendAsync("Network.clearBrowserCache", null, ct).ConfigureAwait(false);
+            else
+                BrowserProfiles.ClearCache(profile);
+        }
+    }
+
     public void Stop()
     {
         var p = process;
