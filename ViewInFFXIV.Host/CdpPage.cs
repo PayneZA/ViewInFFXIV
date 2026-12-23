@@ -19,7 +19,7 @@ internal sealed class CdpPage : IDisposable
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> pending = new();
     private readonly SemaphoreSlim sendLock = new(1, 1);
     private readonly CancellationTokenSource cts = new();
-    private readonly Dictionary<string, int> frameContexts = new();
+    private readonly ConcurrentDictionary<string, int> frameContexts = new();
     private int nextId;
     private volatile bool closed;
 
@@ -203,7 +203,7 @@ internal sealed class CdpPage : IDisposable
             catch (InvalidOperationException)
             {
                 // the frame navigated and took its context with it; make a fresh one
-                frameContexts.Remove(frameId);
+                frameContexts.TryRemove(frameId, out _);
             }
         }
 

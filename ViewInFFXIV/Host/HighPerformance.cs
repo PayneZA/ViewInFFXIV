@@ -58,8 +58,8 @@ public sealed partial class HighPerformance
     public BrowserInfo? Browser => Browsers.Resolve(plugin.Configuration.Browser);
 
     /// <summary>Each browser keeps its own ViewInFFXIV profile (Brave's is the original "Brave" folder).</summary>
-    private static string ProfileDirectory(BrowserInfo browser) =>
-        BrowserProfiles.Folder(Plugin.PluginInterface.GetPluginConfigDirectory(), BrowserProfiles.Party, browser);
+    private static string ProfileDirectory(BrowserInfo browser, string use = BrowserProfiles.Party) =>
+        BrowserProfiles.Folder(Plugin.PluginInterface.GetPluginConfigDirectory(), use, browser);
 
     public void Start()
     {
@@ -78,7 +78,7 @@ public sealed partial class HighPerformance
         LockSetForegroundWindow(LsfwLock);
         foregroundLockUntil = DateTime.UtcNow + TimeSpan.FromSeconds(25);
         // The helper must capture on the game's GPU for the texture to be shareable.
-        plugin.Host.Send(HostCommand.Managed(ManagedOps.Start, ProfileDirectory(browser), plugin.Video.AdapterLuid.ToString(), browser.Id));
+        plugin.Host.Send(HostCommand.Managed(ManagedOps.Start, ProfileDirectory(browser), plugin.Video.AdapterLuid.ToString(), browser.Id, ProfileDirectory(browser, BrowserProfiles.Player)));
     }
 
     /// <summary>Switches to the browser now chosen in Settings, rejoining the party you are in.</summary>

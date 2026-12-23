@@ -68,8 +68,8 @@ Not supported: Linux / Steam Deck / Mac (Wine has no Windows.Graphics.Capture), 
   or Twitch on the TV instead. The app's own sound plays as usual; the yellow outline Windows draws just means it's
   being shared.
 
-**Sound from the screen** — it gets quieter as you walk away, pans left/right with the camera and goes silent when you
-leave the screen's zone (Settings → Sound). With the screen on your UI it plays at your own volume.
+**Sound from the screen** — it gets quieter as you walk away and goes silent when you leave the screen's zone (Settings →
+Sound). Twitch and video links also pan left/right with the camera. With the screen on your UI it plays at your own volume.
 
 ## Commands
 
@@ -101,14 +101,17 @@ Your name in the room is always your character name.
 
 ```
 FFXIV (plugin) ──named pipe──▶ ViewInFFXIV.Host.exe ──DevTools──▶ Brave/Chrome/Edge (hidden, own profile) ▶ w2g
+      ▲                              │       └──own local page──▶ a second one, for the video ▶ YouTube
       ▲                              │ Windows.Graphics.Capture
       └──── D3D11 shared texture ◀───┘ (1920×1080, keyed mutex, same GPU as the game)
 ```
 
 - The helper starts the browser off-screen (minimising would stop it rendering) and drives w2g through the DevTools
-  protocol: rooms, your name, playback, subtitles and the spatial-audio gain/pan (Web Audio inside the player page).
-- While hidden, the w2g player fills the page and the window is sized so the video is exactly 1920×1080; YouTube is
-  pinned to the best quality up to 1080p and its own controls are hidden.
+  protocol: joining rooms, your name, starting videos, and play, pause and seek for everyone.
+- YouTube videos play in a second, ordinary browser without DevTools, on a page the helper serves to this PC only,
+  with nothing on it but YouTube's official player. It follows the room: what plays, where it is, paused or not. Your
+  volume, the TV's distance and subtitles are set there. Videos from other sites play on the w2g page itself.
+- The window is sized so the video is exactly 1920×1080, which is also what makes YouTube send 1080p.
 - Each captured frame is copied on the GPU into a texture shared with the game; the plugin copies it into its own
   texture and draws it on the wall itself, inside the game's own frame: after the game's post-processing and before
   its UI, so name plates, chat bubbles and the HUD sit on top with no lag, and walls, furniture and people in front

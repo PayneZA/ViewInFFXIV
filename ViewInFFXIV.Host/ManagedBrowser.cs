@@ -13,6 +13,7 @@ internal sealed record CropRect(float Left, float Top, float Right, float Bottom
 /// A browser the helper owns (the watch party's, or the stream's): a dedicated Brave/Chrome/Edge instance on its own
 /// ViewInFFXIV profile, launched with anti-throttling flags and parked off-screen so it keeps rendering while nobody
 /// can see it. Minimising would stop rendering, so a minimised window is restored straight back off-screen.
+/// It is driven through DevTools, unless it is started on a page of our own: then it is an ordinary browser.
 /// </summary>
 /// <param name="theaterScript">
 /// Page script that stretches the video over the whole page while parked (argument true) and undoes it while popped
@@ -103,9 +104,12 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
         ? page
         : throw new InvalidOperationException($"Lost connection to {BrowserName}. Start or join the party again.");
 
-    public async Task StartAsync(string profileDir, BrowserInfo browser, Action<string> progress, CancellationToken ct)
+    /// <param name="ownPage">
+    /// A page of ours that needs no DevTools (it talks to the helper itself); null for a browser to drive.
+    /// </param>
+    public async Task StartAsync(string profileDir, BrowserInfo browser, Action<string> progress, CancellationToken ct, string? ownPage = null)
     {
-        if (IsRunning && page is { IsOpen: true } && Browser == browser && ProfileDir == profileDir)
+        if (IsRunning && (ownPage != null || page is { IsOpen: true }) && Browser == browser && ProfileDir == profileDir)
             return;
 
         Stop();
@@ -136,7 +140,8 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
         psi.ArgumentList.Add("--no-first-run");
         psi.ArgumentList.Add("--no-default-browser-check");
         psi.ArgumentList.Add("--hide-crash-restore-bubble");
-        psi.ArgumentList.Add("--remote-debugging-port=0");
+        if (ownPage == null)
+            psi.ArgumentList.Add("--remote-debugging-port=0");
         psi.ArgumentList.Add("--force-device-scale-factor=1");
         psi.ArgumentList.Add("--autoplay-policy=no-user-gesture-required");
         psi.ArgumentList.Add($"--window-size={WindowWidth},{WindowHeight}");
@@ -146,11 +151,11 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
         foreach (var flag in browser.ExtraFlags)
             psi.ArgumentList.Add(flag);
         // App mode (no tabs or address bar) needs a real page; about:blank silently opens a normal window.
-        psi.ArgumentList.Add($"--app={new Uri(startPage).AbsoluteUri}");
+        psi.ArgumentList.Add($"--app={ownPage ?? new Uri(startPage).AbsoluteUri}");
         process = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {browser.Name}.");
 
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
-        while (Hwnd == IntPtr.Zero || port == 0)
+        while (Hwnd == IntPtr.Zero || (port == 0 && ownPage == null))
         {
             if (process.HasExited)
                 throw new InvalidOperationException($"{browser.Name} closed during startup.");
@@ -164,7 +169,7 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
                     Park();
             }
 
-            if (port == 0 && TryReadPort(portFile, out var livePort))
+            if (port == 0 && ownPage == null && TryReadPort(portFile, out var livePort))
                 port = livePort;
 
             await Task.Delay(30, ct).ConfigureAwait(false);
@@ -172,7 +177,7 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
 
         // Edge reports its DevTools port a moment before its first page exists.
         var pageDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
-        while (true)
+        while (ownPage == null)
         {
             try
             {
@@ -338,36 +343,9 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
                 }
             }
 
-            float W = frame.Right - frame.Left, H = frame.Bottom - frame.Top;
             var dpr = (float)v.GetProperty("dpr").GetDouble();
-            var viewW = (float)v.GetProperty("iw").GetDouble() * dpr;
-            var viewH = (float)v.GetProperty("ih").GetDouble() * dpr;
-            if (W < 2 || H < 2 || viewW < 2 || viewH < 2)
-                return;
-
-            // The page viewport sits at the bottom of the window, between equal side/bottom borders.
-            var border = MathF.Max(0, (W - viewW) / 2f);
-            var top = MathF.Max(0, H - viewH - border);
-            var left = border + ((float)x * dpr);
-            var upper = top + ((float)y * dpr);
-            var width = (float)w * dpr;
-            var height = (float)h * dpr;
-
-            // With the player stretched, grow/shrink the hidden window until the video area is exactly
-            // the capture size: YouTube then picks 1080p and the capture copies it 1:1 without scaling.
-            if (theater && !shown && (MathF.Abs(width - IpcConstants.MaxWidth) > 2 || MathF.Abs(height - IpcConstants.MaxHeight) > 2))
-            {
-                parkedWidth = Math.Clamp((int)MathF.Round((rect.Right - rect.Left) + (IpcConstants.MaxWidth - width)), 640, 4096);
-                parkedHeight = Math.Clamp((int)MathF.Round((rect.Bottom - rect.Top) + (IpcConstants.MaxHeight - height)), 360, 4096);
-                SetWindowPos(Hwnd, IntPtr.Zero, OffscreenX(parkedWidth), 0, parkedWidth, parkedHeight, SwpNoZOrder | SwpNoActivate);
-                return; // measure again next round, after the page has re-laid out
-            }
-
-            Crop = new CropRect(
-                Math.Clamp(left / W, 0f, 1f),
-                Math.Clamp(upper / H, 0f, 1f),
-                Math.Clamp((left + width) / W, 0f, 1f),
-                Math.Clamp((upper + height) / H, 0f, 1f));
+            PlaceVideo(rect, frame, (float)v.GetProperty("iw").GetDouble() * dpr, (float)v.GetProperty("ih").GetDouble() * dpr,
+                (float)x * dpr, (float)y * dpr, (float)w * dpr, (float)h * dpr, fit: theater && !shown);
         }
         catch
         {
@@ -377,6 +355,46 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
         {
             Volatile.Write(ref cropBusy, 0);
         }
+    }
+
+    /// <summary>For a page of our own that is all video: sizes the window and the crop by the page's inner size.</summary>
+    public void FitPage(double width, double height)
+    {
+        if (Hwnd != IntPtr.Zero && !IsIconic(Hwnd) && GetWindowRect(Hwnd, out var rect) && GetFrameBounds(Hwnd, out var frame))
+            PlaceVideo(rect, frame, (float)width, (float)height, 0, 0, (float)width, (float)height, fit: true);
+    }
+
+    /// <summary>
+    /// Sets the crop to the video, given in device pixels from the page's top left. With <paramref name="fit"/>, the
+    /// parked window is first sized until the video is exactly the capture size.
+    /// </summary>
+    private void PlaceVideo(Rect rect, Rect frame, float viewW, float viewH, float x, float y, float width, float height, bool fit)
+    {
+        float W = frame.Right - frame.Left, H = frame.Bottom - frame.Top;
+        if (W < 2 || H < 2 || viewW < 2 || viewH < 2)
+            return;
+
+        // The page viewport sits at the bottom of the window, between equal side/bottom borders.
+        var border = MathF.Max(0, (W - viewW) / 2f);
+        var top = MathF.Max(0, H - viewH - border);
+        var left = border + x;
+        var upper = top + y;
+
+        // With the player stretched, grow/shrink the hidden window until the video area is exactly
+        // the capture size: YouTube then picks 1080p and the capture copies it 1:1 without scaling.
+        if (fit && (MathF.Abs(width - IpcConstants.MaxWidth) > 2 || MathF.Abs(height - IpcConstants.MaxHeight) > 2))
+        {
+            parkedWidth = Math.Clamp((int)MathF.Round((rect.Right - rect.Left) + (IpcConstants.MaxWidth - width)), 640, 4096);
+            parkedHeight = Math.Clamp((int)MathF.Round((rect.Bottom - rect.Top) + (IpcConstants.MaxHeight - height)), 360, 4096);
+            SetWindowPos(Hwnd, IntPtr.Zero, OffscreenX(parkedWidth), 0, parkedWidth, parkedHeight, SwpNoZOrder | SwpNoActivate);
+            return; // measure again next round, after the page has re-laid out
+        }
+
+        Crop = new CropRect(
+            Math.Clamp(left / W, 0f, 1f),
+            Math.Clamp(upper / H, 0f, 1f),
+            Math.Clamp((left + width) / W, 0f, 1f),
+            Math.Clamp((upper + height) / H, 0f, 1f));
     }
 
     /// <summary>
@@ -397,6 +415,7 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
     public void Stop()
     {
         var p = process;
+        var window = Hwnd;
         process = null;
         Hwnd = IntPtr.Zero;
         Shown = false;
@@ -411,6 +430,8 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
                 // Close politely so the profile is not marked as crashed, then make sure.
                 if (!p.HasExited && port != 0)
                     Task.Run(() => CdpPage.TryCloseBrowserAsync(port, CancellationToken.None)).Wait(1500);
+                else if (!p.HasExited && window != IntPtr.Zero)
+                    PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
                 if (!p.WaitForExit(2000))
                     p.Kill(entireProcessTree: true);
             }
@@ -515,6 +536,10 @@ internal sealed class ManagedBrowser(Func<bool, string> theaterScript, bool wait
         void SetActiveAlt(IntPtr hwnd);
     }
     private const int GwOwner = 4;
+    private const uint WmClose = 0x0010;
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 

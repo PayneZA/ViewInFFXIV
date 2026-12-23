@@ -1,12 +1,14 @@
 namespace ViewInFFXIV.Shared;
 
 /// <summary>
-/// The browser profiles Matinee keeps: one per use (party, Twitch, video link) and browser, all apart from your own.
+/// The browser profiles Matinee keeps: one per use (party, its video, Twitch, video link) and browser, all apart from your own.
 /// </summary>
 public static class BrowserProfiles
 {
     // Folder name prefixes; the party's profiles have none.
     public const string Party = "";
+    /// <summary>The browser that plays the party's video on the TV.</summary>
+    public const string Player = "Player-";
     public const string Twitch = "Twitch-";
     public const string Link = "Link-";
 

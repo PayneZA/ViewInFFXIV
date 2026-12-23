@@ -35,7 +35,8 @@ public static class ManagedOps
 {
     /// <summary>
     /// Arg = browser profile folder, Arg2 = the game's GPU adapter LUID (decimal), Arg3 = browser id
-    /// (<see cref="Browsers"/>; a different browser than the running one replaces it).
+    /// (<see cref="Browsers"/>; a different browser than the running one replaces it), Arg4 = profile folder for the
+    /// browser that plays the party's video.
     /// </summary>
     public const string Start = "ffStart";
     public const string Stop = "ffStop";

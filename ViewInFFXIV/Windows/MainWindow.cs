@@ -1024,7 +1024,7 @@ public sealed partial class MainWindow : Window, IDisposable
 
             Ui.Dim(config.ScreenMode == ScreenMode.OnUi
                 ? "The screen is on your UI, so the sound plays at your own volume."
-                : "Quieter as you walk away, left/right with the camera, silent once you leave the screen's zone.");
+                : "Quieter as you walk away, silent once you leave the screen's zone. Twitch and video links also move left/right with the camera.");
             if (config.SpatialAudio)
             {
                 var range = config.HearingRange;
@@ -1138,10 +1138,7 @@ public sealed partial class MainWindow : Window, IDisposable
             ImGui.TextUnformatted($"Game GPU: {(plugin.Renderer.GpuName.Length > 0 ? plugin.Renderer.GpuName : "unknown")}{(config.ExperimentalDepth ? " · experimental depth on" : "")}");
             ImGui.TextWrapped($"Helper: {(plugin.Host.HelperAlive ? "running" : "not running")} · capture error: {(string.IsNullOrEmpty(host.Error) ? "none" : host.Error)} · size {host.Width}x{host.Height}");
             if (Party.Playback is { } pb)
-            {
-                var dropped = pb.DecodedFrames > 0 ? 100f * pb.DroppedFrames / pb.DecodedFrames : 0f;
-                ImGui.TextUnformatted($"Decode: {(pb.Codec.Length > 0 ? pb.Codec : "?")} · {pb.VideoHeight}p · dropped {pb.DroppedFrames} of {pb.DecodedFrames} ({dropped:0.#}%)");
-            }
+                ImGui.TextUnformatted($"Video: {pb.VideoHeight}p");
 
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.ChartLine, "Run benchmark (25 s, results in chat)"))
                 plugin.Benchmark.Start(plugin.Video.Device);

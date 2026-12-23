@@ -346,17 +346,6 @@ public sealed class PlaybackStatus
     /// <summary>False when the video has no subtitles at all (nothing to show or translate).</summary>
     [JsonPropertyName("subsAvailable")]
     public bool SubtitlesAvailable { get; set; }
-
-    /// <summary>Codecs YouTube is playing, e.g. "vp09.00.51.08 (303) / opus (251)".</summary>
-    [JsonPropertyName("codec")]
-    public string Codec { get; set; } = "";
-
-    /// <summary>Frames the browser decoded / dropped for this video.</summary>
-    [JsonPropertyName("decodedFrames")]
-    public int DecodedFrames { get; set; }
-
-    [JsonPropertyName("droppedFrames")]
-    public int DroppedFrames { get; set; }
 }
 
 /// <summary>Links watched together: the helper's connection to the relay, your part in it, and what friends share.</summary>

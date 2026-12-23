@@ -32,7 +32,7 @@ public sealed class CacheCleaner(Plugin plugin)
             return;
         }
 
-        string[] uses = partyOnly ? [BrowserProfiles.Party] : [BrowserProfiles.Party, BrowserProfiles.Twitch, BrowserProfiles.Link];
+        string[] uses = partyOnly ? [BrowserProfiles.Party, BrowserProfiles.Player] : [BrowserProfiles.Party, BrowserProfiles.Player, BrowserProfiles.Twitch, BrowserProfiles.Link];
         onDisk = Task.Run(() =>
         {
             foreach (var profile in uses.SelectMany(use => BrowserProfiles.Existing(root, use)))

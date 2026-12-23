@@ -15,7 +15,8 @@ internal sealed class HostForm : Form
 
     private readonly PipeServer pipe;
     private readonly ManagedBrowser managed = new(W2g.TheaterScript, waitForAdBlock: true);
-    private readonly YouTubeControl youtube = new();
+    // The party's YouTube video, in a browser of its own that follows the room.
+    private readonly RoomPlayer player;
     // The stream browser (Twitch, or a video link): its own profile per source. While it runs, the TV shows it and the
     // party is muted here.
     private readonly ManagedBrowser stream;
@@ -63,6 +64,7 @@ internal sealed class HostForm : Form
         // The plugin passes the game's process id; the helper (and its Brave) go away with the game.
         parentPid = args.Length >= 2 && args[0] == "--parent" && int.TryParse(args[1], out var pid) ? pid : 0;
         window = new TvWindow(parentPid);
+        player = new RoomPlayer(managed);
         streamSource = twitch;
         stream = new ManagedBrowser(on => streamSource.TheaterScript(on), waitForAdBlock: false);
         partySync = new PartySync(link, stream, () => roomUrl, () => streamSource == link && streamState is "starting" or "ready" ? linkTarget : "");
@@ -71,7 +73,6 @@ internal sealed class HostForm : Form
         pageTimer = new System.Threading.Timer(_ =>
         {
             _ = managed.RefreshCropAsync();
-            _ = youtube.RefreshAsync(managed.IsRunning ? managed.Port : 0);
             _ = stream.RefreshCropAsync();
             _ = RefreshStreamAsync();
         }, null, 1000, 1000);
@@ -180,7 +181,7 @@ internal sealed class HostForm : Form
         };
         source.Fill(streamStatus, watching, shownStream);
 
-        var playback = managed.IsRunning ? youtube.Status : null;
+        var playback = managed.IsRunning ? player.Status : null;
         var sample = playback != null && PlaybackStatus.IsW2gSample(playback.VideoId, playback.Title, playback.Author);
         var gpu = capture;
         var capturing = gpu != null && gpu.Window != IntPtr.Zero;
@@ -203,7 +204,7 @@ internal sealed class HostForm : Form
                 State = state,
                 Activity = managedActivity,
                 Browser = managed.IsRunning ? managed.Browser?.Name ?? "" : "",
-                Error = error,
+                Error = error ?? player.Error,
                 RoomUrl = roomUrl,
                 Hwnd = managed.Hwnd.ToInt64(),
                 Shown = managed.Shown,
@@ -290,7 +291,7 @@ internal sealed class HostForm : Form
                 {
                     try
                     {
-                        await youtube.CommandAsync(managed.Port, command.Arg ?? "").ConfigureAwait(false);
+                        await player.CommandAsync(command.Arg ?? "").ConfigureAwait(false);
                         managedError = null;
                     }
                     catch (Exception ex)
@@ -341,10 +342,13 @@ internal sealed class HostForm : Form
 
                     managedState = "starting";
                     managedActivity = $"Starting {browser.Name}";
-                    youtube.Reset();
                     try
                     {
+                        // Both at once, so a new party isn't slower for it. Without the TV's browser there is still a room.
+                        var tv = string.IsNullOrWhiteSpace(command.Arg4) ? Task.CompletedTask : player.StartAsync(command.Arg4, browser, a => managedActivity = a, ct);
                         await managed.StartAsync(profileDir, browser, a => managedActivity = a, ct).ConfigureAwait(false);
+                        await W2g.PrepareAsync(managed.Page, ct).ConfigureAwait(false);
+                        await tv.ConfigureAwait(false);
                         startError = null;
                     }
                     catch (Exception ex)
@@ -359,7 +363,7 @@ internal sealed class HostForm : Form
                 return;
 
             case ManagedOps.Stop:
-                youtube.Reset();
+                player.Stop();
                 managed.Stop();
                 Invoke(SyncCapture);
                 managedState = "off";
@@ -408,6 +412,12 @@ internal sealed class HostForm : Form
         {
             crop = stream.Crop;
             return stream.Shown || !streamClean ? IntPtr.Zero : stream.Hwnd;
+        }
+
+        if (managed.IsRunning && player.OnTv is { } tv)
+        {
+            crop = tv.Crop;
+            return tv.Hwnd;
         }
 
         crop = managed.Crop;
@@ -485,11 +495,10 @@ internal sealed class HostForm : Form
     {
         var gain = audioGain ?? "1";
         var pan = audioPan ?? "0";
-        youtube.SetAudio(stream.IsRunning || window.Active ? "0" : gain, pan);
-        _ = youtube.ApplyAudioAsync(managed.Port);
         if (double.TryParse(gain, NumberStyles.Float, CultureInfo.InvariantCulture, out var g) && double.IsFinite(g)
             && double.TryParse(pan, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && double.IsFinite(p))
         {
+            player.SetGain(stream.IsRunning || window.Active ? 0 : g);
             twitch.SetAudio(g, p);
             link.SetAudio(g, p);
         }
@@ -646,7 +655,11 @@ internal sealed class HostForm : Form
     private async Task ClearCacheAsync(string root, bool all, string request)
     {
         var party = managedChain.ContinueWith(
-            _ => Clear(managed, BrowserProfiles.Existing(root, BrowserProfiles.Party)),
+            _ => Clear(async () =>
+            {
+                await managed.ClearCacheAsync(BrowserProfiles.Existing(root, BrowserProfiles.Party), CancellationToken.None).ConfigureAwait(false);
+                await player.ClearCacheAsync(BrowserProfiles.Existing(root, BrowserProfiles.Player), CancellationToken.None).ConfigureAwait(false);
+            }),
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
         managedChain = party;
 
@@ -654,7 +667,7 @@ internal sealed class HostForm : Form
         if (all)
         {
             streams = streamChain.ContinueWith(
-                _ => Clear(stream, BrowserProfiles.Existing(root, BrowserProfiles.Twitch).Concat(BrowserProfiles.Existing(root, BrowserProfiles.Link))),
+                _ => Clear(() => stream.ClearCacheAsync(BrowserProfiles.Existing(root, BrowserProfiles.Twitch).Concat(BrowserProfiles.Existing(root, BrowserProfiles.Link)), CancellationToken.None)),
                 CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
             streamChain = streams;
         }
@@ -662,11 +675,11 @@ internal sealed class HostForm : Form
         var errors = await Task.WhenAll(party, streams).ConfigureAwait(false);
         cacheClear = new CacheClearStatus { Request = request, Error = errors.FirstOrDefault(e => e != null) };
 
-        static async Task<string?> Clear(ManagedBrowser browser, IEnumerable<string> profiles)
+        static async Task<string?> Clear(Func<Task> clear)
         {
             try
             {
-                await browser.ClearCacheAsync(profiles, CancellationToken.None).ConfigureAwait(false);
+                await clear().ConfigureAwait(false);
                 return null;
             }
             catch (Exception ex)
@@ -688,6 +701,7 @@ internal sealed class HostForm : Form
     {
         // Keep the browsers off-screen and un-minimised so they never stop rendering.
         managed.Guard();
+        player.Guard();
         stream.Guard();
         var shared = window.Active;
         window.Guard(capture);
@@ -713,7 +727,7 @@ internal sealed class HostForm : Form
             pageTimer.Dispose();
             partySync.Dispose();
             parent?.Dispose();
-            youtube.Dispose();
+            player.Dispose();
             capture?.Dispose();
             twitch.Dispose();
             link.Dispose();

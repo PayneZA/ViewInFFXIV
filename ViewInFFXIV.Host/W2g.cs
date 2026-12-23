@@ -2,6 +2,20 @@ using System.Text.Json;
 
 namespace ViewInFFXIV.Host;
 
+/// <summary>What the room plays right now, as w2g tells every player in it.</summary>
+/// <param name="Key">Changes whenever a video is started, also when it is the same one again.</param>
+/// <param name="Id">YouTube video id; empty for a video from another site.</param>
+/// <param name="CanUpdate">You may control playback in this room.</param>
+internal sealed record RoomVideo(string Key, string Id, bool Playing, double Position, double Speed, bool Loop, bool Live, bool CanUpdate);
+
+internal enum RoomAction
+{
+    Play,
+    Pause,
+    Seek,
+    Skip,
+}
+
 /// <summary>
 /// Everything that knows about the w2g.tv page lives here, so a w2g redesign only breaks this file.
 /// </summary>
@@ -45,6 +59,115 @@ internal static class W2g
 
     // Each evaluation gets its own scope so the helpers can be redeclared every call.
     private static string Wrap(string expression) => $"(() => {{\n{Js}\nreturn ({expression});\n}})()";
+
+    // w2g plays videos in a frame of its own and sends that frame the room's state: playing or paused, and the room
+    // time the video started at (its position while paused). The frame answers with changes for the room.
+    private const string PlayerFrame = "https://player.w2g.tv/";
+
+    // Runs in that frame from its start. Keeps the state where our later scripts can read it, and keeps the frame's
+    // own YouTube silent: the sound comes from the TV's player.
+    private const string PlayerFrameScript = """
+        if (location.host === 'player.w2g.tv') {
+          addEventListener('message', e => {
+            if (e.origin === 'https://www.youtube.com' || e.origin === 'https://www.youtube-nocookie.com') {
+              let m; try { m = JSON.parse(e.data); } catch { return; }
+              if (m.event === 'onReady' || m.info?.muted === false)
+                e.source.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [], id: m.id, channel: 'widget' }), e.origin);
+              return;
+            }
+            if (e.source !== parent || !e.data || typeof e.data !== 'object') return;
+            const m = e.data, root = document.documentElement;
+            let s = JSON.parse(root.dataset.matinee || '{}');
+            if (s.hash !== location.hash) s = { hash: location.hash, tc: s.tc, can: s.can };
+            if (m.tc) s.tc = m.tc;
+            if ('can_update' in m) s.can = m.can_update;
+            if (m.type === 'full') Object.assign(s, m.data);
+            if (m.type === 'patch') for (const o of m.data) s[o.path.slice(1)] = o.value;
+            root.dataset.matinee = JSON.stringify(s);
+          });
+        }
+        """;
+
+    // The room's state now. A video nobody touched yet has only what its link says.
+    private const string RoomJs = """
+        const root = document.documentElement, link = new URLSearchParams(location.hash.slice(1)), url = link.get('url') || '';
+        const saved = JSON.parse(root.dataset.matinee || '{}');
+        const waiting = link.get('autoplay') === '0';
+        const s = { state: waiting ? 'pause' : 'play', time: waiting ? 0 : link.get('syncTime'), speed: 1, loop: false, liveMode: false,
+          ...(saved.hash === location.hash ? saved : { hash: location.hash, tc: saved.tc, can: saved.can }) };
+        const roomTime = Date.now() - (s.tc || 0);
+        const position = Math.max(0, s.state === 'play' ? (roomTime - Number(s.time)) / 1000 * s.speed : Number(s.time)) || 0;
+        """;
+
+    /// <summary>Must run before the room opens, so nothing the room says at first is missed.</summary>
+    public static Task PrepareAsync(CdpPage page, CancellationToken ct) => page.AddScriptOnNewDocumentAsync(PlayerFrameScript, ct);
+
+    /// <summary>What the room plays, or null while there is no video (or the room is still loading).</summary>
+    public static async Task<RoomVideo?> ReadVideoAsync(CdpPage page, CancellationToken ct)
+    {
+        const string read = $$"""
+            (() => {
+              {{RoomJs}}
+              // Without the room's clock (tc) the position would be off by as much as this PC's clock is.
+              if (!url || !s.tc) return null;
+              const id = (/youtu\.?be/.test(url) && url.match(/(?:[?&]v=|youtu\.be\/|\/(?:embed|shorts|live|v)\/)([\w-]{11})/) || [])[1] || '';
+              return { key: id + '|' + link.get('syncTime') + '|' + link.get('rnd'), id, playing: s.state === 'play', position, speed: Number(s.speed) || 1,
+                loop: !!s.loop, live: !!s.liveMode, canUpdate: s.can !== false };
+            })()
+            """;
+        var value = await page.EvalInFrameAsync(PlayerFrame, read, ct).ConfigureAwait(false);
+        return value is { ValueKind: JsonValueKind.Object } v ? v.Deserialize<RoomVideo>(JsonSerializerOptions.Web) : null;
+    }
+
+    /// <summary>Plays, pauses or seeks for everyone in the room.</summary>
+    /// <param name="value">Seconds to seek to, or to skip.</param>
+    /// <param name="length">The video's length; 0 while unknown or for a live video.</param>
+    public static async Task ActAsync(CdpPage page, RoomAction action, double value, double length, CancellationToken ct)
+    {
+        var act = $$"""
+            (() => {
+              {{RoomJs}}
+              if (!url) return 'nothing';
+              if (s.can === false) return 'denied';
+              const action = '{{action}}', length = {{Number(length)}};
+              const playing = action === 'Play' || (action !== 'Pause' && s.state === 'play');
+              let at = action === 'Seek' ? {{Number(value)}} : action === 'Skip' ? position + ({{Number(value)}}) : position;
+              if (length && at >= length - 0.5) at = action === 'Play' ? 0 : length;
+              at = Math.max(0, at);
+              const change = { state: playing ? 'play' : 'pause', time: playing ? roomTime - at * 1000 / s.speed : at };
+              const patch = { type: 'patch', data: Object.entries(change).map(([k, value]) => ({ op: 'replace', path: '/' + k, value })) };
+              // The frame itself first, the room once the frame has it (messages arrive in order): the frame announces
+              // its whole state now and then, and an old one sent after this would undo it for everyone.
+              const applied = 'matinee' + Math.random();
+              addEventListener('message', function tell(e) {
+                if (e.data !== applied) return;
+                removeEventListener('message', tell);
+                parent.postMessage(patch, '*');
+              });
+              window.postMessage(patch, location.origin);
+              window.postMessage(applied, location.origin);
+              // Yours right away; the room repeats it to everyone, you included.
+              root.dataset.matinee = JSON.stringify({ ...s, ...change });
+              return 'done';
+            })()
+            """;
+        var result = await page.EvalInFrameAsync(PlayerFrame, act, ct).ConfigureAwait(false);
+        switch (result?.GetString())
+        {
+            case "done":
+                return;
+            case "denied":
+                throw new InvalidOperationException("Only the room's owner can control the video in this room.");
+            default:
+                throw new InvalidOperationException("No video is loaded in the room.");
+        }
+    }
+
+    /// <summary>Tells w2g the video is over, so its own playlist can go on.</summary>
+    public static Task SayEndedAsync(CdpPage page, CancellationToken ct) =>
+        page.EvalInFrameAsync(PlayerFrame, "parent.postMessage({ type: 'end' }, '*')", ct);
+
+    private static string Number(double value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     public static bool IsW2gUrl(string? url, out Uri uri)
     {
